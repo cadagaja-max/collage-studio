@@ -3,3 +3,6 @@
 @media(max-width:849px) and (min-height:650px){.stage{position:sticky;top:calc(56px + env(safe-area-inset-top));z-index:3}.canvaswrap{min-height:130px;padding:9px}.canvaswrap canvas{max-height:35vh}.thumb{flex-basis:48px;height:48px}.hint{padding:5px}.thumbstrip{padding:6px}.stagebar{padding:6px}.panel{position:relative;z-index:1}}
 
 html,body{touch-action:manipulation} .canvaswrap,.canvaswrap canvas{touch-action:none} .thumb.active{outline:2px solid #2585ef;outline-offset:-2px}
+
+/* v1.2: fixed editor tabs, no thumbnail strip */
+.tabs{position:sticky;top:var(--tabs-top,0px);z-index:5;background:var(--white);border-radius:15px 15px 0 0;touch-action:pan-x}.panel{overflow:visible!important}@media(max-width:849px){.stage{position:static!important}.tabs{top:calc(56px + env(safe-area-inset-top));z-index:6}}@media(min-width:850px){.tabs{top:calc(70px + env(safe-area-inset-top))}}
