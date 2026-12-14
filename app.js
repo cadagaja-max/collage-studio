@@ -102,29 +102,30 @@ async function exportDialog(items){
  if(busy||!project||!items.length)return;
  busy=true;
  const owner=project,name=owner.name,chosen=items.map(it=>({name:it.name,state:clone(it.state)}));
- const progress=note('写真を準備しています…');
- modal('写真に保存',[progress]);
- const isCurrent=()=>project===owner&&$('modal').open&&progress.parentNode===$('modalBody');
+ toast('写真を準備しています…');
  try{
   const files=[];
   for(let i=0;i<chosen.length;i++){
-   if(!isCurrent())return;
+   if(project!==owner)return;
    const it=chosen[i],[w,h]=dimensions(it.state,2048),c=makeCanvas(w,h),fmt=it.state.bg==='transparent'?'image/png':'image/jpeg';
    try{drawScene(c,it.state);if(fmt==='image/jpeg'){const g=c.getContext('2d');g.globalCompositeOperation='destination-over';g.fillStyle='#fff';g.fillRect(0,0,w,h);g.globalCompositeOperation='source-over'}
     const blob=await canvasBlob(c,fmt,.95);files.push(new File([blob],`${safeName(name)}_${safeName(it.name)}_${i+1}.${fmt==='image/png'?'png':'jpg'}`,{type:fmt}));
    }finally{c.width=c.height=1}
-   progress.textContent=`写真を準備しています… ${i+1}/${chosen.length}`;
   }
-  if(!isCurrent())return;
+  if(project!==owner)return;
   const canShare=fs=>{try{return typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:fs})}catch{return false}};
-  const share=async fs=>{try{await navigator.share({files:fs})}catch(e){if(e.name!=='AbortError')toast('共有画面を開けませんでした。写真を長押しして保存をお試しください。')}};
-  const all=canShare(files),nodes=[note(all?'共有画面で「画像を保存」または「○枚の画像を保存」を選択してください。':'画像を長押しして「写真に保存」または「画像を保存」をお試しください。')];
-  if(all)nodes.push(btn(files.length===1?'写真に保存':`${files.length}枚を写真に保存`,()=>share(files),'primary full'));
-  for(const f of files){const u=URL.createObjectURL(f);exportURLs.push(u);const im=el('img',{src:u,alt:'保存する写真',class:'photo-save-preview'});nodes.push(im);if(!all&&canShare([f]))nodes.push(btn('この写真を保存',()=>share([f]),'primary full'))}
-  $('modalBody').replaceChildren(...nodes);
-  // The initial tap may still carry activation. If not, the single visible save button is the fallback.
-  if(all&&navigator.userActivation?.isActive===true)await share(files);
- }catch(e){if(isCurrent())$('modalBody').replaceChildren(note('写真の準備に失敗しました。'+e.message),btn('再試行',()=>exportDialog(chosen),'primary full'))}
+  const fallback=()=>{
+   const nodes=[note('共有画面が直接開けない場合のみ表示します。保存ボタンを押すか、画像を長押ししてください。')];
+   const share=async fs=>{try{await navigator.share({files:fs});$('modal').close()}catch(e){if(e.name!=='AbortError')toast('画像を長押しして保存してください。')}};
+   if(canShare(files))nodes.push(btn('写真に保存',()=>share(files),'primary full'));
+   for(const f of files){const u=URL.createObjectURL(f);exportURLs.push(u);nodes.push(el('img',{src:u,alt:'保存する写真',class:'photo-save-preview'}));if(!canShare(files)&&canShare([f]))nodes.push(btn('この写真を保存',()=>share([f]),'primary full'))}
+   modal('写真に保存',nodes);
+  };
+  if(canShare(files)){
+   try{await navigator.share({files});if($('modal').open)$('modal').close();return}catch(e){if(e.name==='AbortError')return;}
+  }
+  fallback();
+ }catch(e){toast('写真の準備に失敗しました。'+e.message)}
  finally{busy=false}
 }
 $('exportBtn').onclick=()=>exportDialog([{name:'完成',state:snapshot()}]);
@@ -142,7 +143,7 @@ canvas.addEventListener('pointerdown',e=>{if(!project||pointers.size>=2)return;e
 canvas.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId)||!gesture)return;e.preventDefault();pointers.set(e.pointerId,pos(e));const ps=[...pointers.values()],p=ps[0],q=ps[1],o=selectedObject();if(!o)return;const a=gesture.original,mid=q?{x:(p.x+q.x)/2,y:(p.y+q.y)/2}:p;o.x=clamp(a.x+mid.x-gesture.mid.x,-20,120);o.y=clamp(a.y+mid.y-gesture.mid.y,-20,120);if(q&&gesture.dist>2){const scale=Math.hypot(p.px-q.px,p.py-q.py)/gesture.dist;if('w'in o){o.w=clamp(a.w*scale,5,150);o.h=clamp(a.h*scale,5,150)}else o.size=clamp(a.size*scale,1,18);o.angle=((a.angle+(Math.atan2(q.py-p.py,q.px-p.px)-gesture.angle)*180/Math.PI+540)%360)-180}gesture.moved=true;requestRender()});
 function endPointer(e){if(!pointers.has(e.pointerId))return;pointers.delete(e.pointerId);if(pointers.size){resetGesture();return}gesture=null;changed()}
 canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);canvas.addEventListener('lostpointercapture',endPointer);document.addEventListener('dblclick',e=>{if(!e.target.closest('input,textarea,select'))e.preventDefault()},{passive:false});for(const type of ['gesturestart','gesturechange'])document.addEventListener(type,e=>{if(!$('editor').hidden)e.preventDefault()},{passive:false});let lastTap=0,lastX=0,lastY=0;document.addEventListener('touchend',e=>{if($('editor').hidden||e.target.closest('input,textarea,select')||e.touches.length||e.changedTouches.length!==1)return;const t=e.changedTouches[0],now=Date.now();if(now-lastTap<320&&Math.hypot(t.clientX-lastX,t.clientY-lastY)<24&&e.target.closest('canvas'))e.preventDefault();lastTap=now;lastX=t.clientX;lastY=t.clientY},{passive:false});
-$('helpBtn').onclick=()=>modal('使い方 · Ver.1.5',[el('p',{text:'プレビューと編集メニューはスクロールしても固定。保存画像はJPEG/PNGデータとして保存。旧作品は自動移行し、読み込めない元画像は復旧画面で再選択できます。配置の▼で項目を開閉。文字タブで白抜き・黒抜きと大きさ・境界ぼかしを調整できます。'}),el('p',{text:'① ホームで写真を選択し、配置タブで４モードを選択。１作品30枚まで。JPEG・PNG推奨。'}),el('p',{text:'② 配置でモード、比率、自動配置を選択。シャッフルで別案を作成。メイン写真指定も可能。'}),el('p',{text:'③ 写真をタップしてドラッグ、２本指で拡大・回転。配置タブで余白・角丸・白枠、写真タブで透明度、切り抜き、コメント、前後関係を調整。重なり順の選択欄で隠れた写真も選べます。'}),el('p',{text:'④ 加工タブで26種類のフィルターを選択。上の写真を直接タップして選択・解除。選択枚数で個別・複数を自動判定。完成画像も加工可能。'}),el('p',{text:'⑤ 文字モードでは写真を薄く表示し文字だけ操作。背景の全体拡大ぼかしも利用可能。文字・背景でタイトル、日付、レシピ、装飾、素材、色を変更。↶ ↷で取り消し・やり直し。'}),el('p',{text:'⑥ ♡お気に入りに追加を押すたびに編集状態を保存。候補タブで２〜４件を比較、再編集、複数確定。候補は40件まで。'}),el('p',{text:'⑦ 写真に保存を押すと長辺2048pxの画像を自動生成。通常はJPEG、透明背景はPNG。iPhoneの共有画面で「画像を保存」を選択。共有画面が自動で開かない場合は写真に保存をもう一度押すか、画像を長押し。お気に入りは複数選択して保存できます。'}),el('p',{text:'⑧ プロジェクトは端末内に自動保存。ホームの⋯からバックアップ、別端末では読込で別作品として復元。テンプレートは配置タブから登録・利用。'}),note('写真・作品は外部サーバーへ送信しません。ブラウザデータ削除やOSのストレージ整理で消える場合があります。大切な作品はバックアップしてください。HEICは端末の画像デコード対応状況によります。読み込む写真の枚数に応じて長辺1600〜4096pxに縮小保存する場合があります。初回起動後にオフライン利用可能。水彩・鉛筆画は簡易画像処理です。'),...(project?[btn('この作品をバックアップ',()=>backupProject(project))]:[])]);
+$('helpBtn').onclick=()=>modal('使い方 · Ver.1.6',[el('p',{text:'プレビューと編集メニューはスクロールしても固定。保存画像はJPEG/PNGデータとして保存。旧作品は自動移行し、読み込めない元画像は復旧画面で再選択できます。配置の▼で項目を開閉。文字タブで白抜き・黒抜きと大きさ・境界ぼかしを調整できます。'}),el('p',{text:'① ホームで写真を選択し、配置タブで４モードを選択。１作品30枚まで。JPEG・PNG推奨。'}),el('p',{text:'② 配置でモード、比率、自動配置を選択。シャッフルで別案を作成。メイン写真指定も可能。'}),el('p',{text:'③ 写真をタップしてドラッグ、２本指で拡大・回転。配置タブで余白・角丸・白枠、写真タブで透明度、切り抜き、コメント、前後関係を調整。重なり順の選択欄で隠れた写真も選べます。'}),el('p',{text:'④ 加工タブで26種類のフィルターを選択。上の写真を直接タップして選択・解除。選択枚数で個別・複数を自動判定。完成画像も加工可能。'}),el('p',{text:'⑤ 文字モードでは写真を薄く表示し文字だけ操作。背景の全体拡大ぼかしも利用可能。文字・背景でタイトル、日付、レシピ、装飾、素材、色を変更。↶ ↷で取り消し・やり直し。'}),el('p',{text:'⑥ ♡お気に入りに追加を押すたびに編集状態を保存。候補タブで２〜４件を比較、再編集、複数確定。候補は40件まで。'}),el('p',{text:'⑦ 写真に保存を押すと長辺2048pxの画像を自動生成。通常はJPEG、透明背景はPNG。iPhoneの共有画面で「画像を保存」を選択。通常は共有画面を直接表示します。直接開けない場合のみ補助画面で保存ボタンを再度押すか、画像を長押し。お気に入りは複数選択して保存できます。'}),el('p',{text:'⑧ プロジェクトは端末内に自動保存。ホームの⋯からバックアップ、別端末では読込で別作品として復元。テンプレートは配置タブから登録・利用。'}),note('写真・作品は外部サーバーへ送信しません。ブラウザデータ削除やOSのストレージ整理で消える場合があります。大切な作品はバックアップしてください。HEICは端末の画像デコード対応状況によります。読み込む写真の枚数に応じて長辺1600〜4096pxに縮小保存する場合があります。初回起動後にオフライン利用可能。水彩・鉛筆画は簡易画像処理です。'),...(project?[btn('この作品をバックアップ',()=>backupProject(project))]:[])]);
 $('editorHelp').onclick=()=>$('helpBtn').click();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&project)saveNow()});
 (async()=>{try{db=await openDB();templates=await dbOp('settings','readonly',s=>s.get('templates'))||[];await renderHome()}catch(e){toast('端末保存が利用できません。バックアップを利用してください。')}if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})})();
